@@ -1,35 +1,63 @@
-CUSTOMER IDENTITY MANAGER
-=========================
+CUSTOMER IDENTITY MANAGER — POSTGRESQL / RENDER
+================================================
 
-Requirements
-------------
-- PHP 8.0 or later.
-- No database, Composer packages or JavaScript packages are required.
+What is included
+----------------
+- PHP 8.3 + Apache Docker image
+- PostgreSQL storage using PDO_PGSQL
+- Find Customer: searches first name, surname or partial identity number
+- All Customers: list and filter records
+- Register Customer: add records
+- Edit, delete and copy identity number
+- Login gate using Render environment variables
+- Database table is created automatically on first connection
 
-Run locally
------------
-1. Keep this folder on your computer.
-2. Open Command Prompt / PowerShell in this folder.
-3. Run: php -S 127.0.0.1:8000
-4. Open: http://127.0.0.1:8000
+RENDER DEPLOYMENT
+-----------------
+1. Push the contents of this project to your GitHub repository.
+2. In Render, create a NEW Web Service from that repository.
+3. Choose Docker as the runtime/language (not Node).
+4. Dockerfile Path: ./Dockerfile
+5. Docker Context Directory: .
+6. Leave Docker Command / Start Command empty; Dockerfile CMD starts Apache.
+7. Create a Render PostgreSQL database.
+8. In the database page, copy its INTERNAL DATABASE URL.
+9. In the Web Service, open Environment and add:
+      DATABASE_URL = [paste the Internal Database URL]
+      ADMIN_USERNAME = [choose a private username]
+      ADMIN_PASSWORD = [choose a long unique password]
+10. Deploy the Web Service.
 
-Stop the local server with Ctrl+C.
+Do not put database credentials in GitHub or in source code.
+Use the Internal Database URL when the web service and database are in the same Render region.
+The application creates its "customers" table automatically.
 
-Storage
--------
-Customer records are stored in data/customers.txt as JSON-formatted text.
-The application creates the file automatically on first run.
+LOCAL RUN WITH DOCKER
+---------------------
+Create a .env file only for local use, containing:
+DATABASE_URL=postgresql://postgres:yourpassword@host.docker.internal:5432/customer_identity
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=change-this-password
 
-Important privacy notes
-----------------------
-- Keep this application on a trusted computer.
-- Do not expose the PHP server to your network or the internet.
-- Do not place this folder inside a publicly accessible website directory.
-- Back up data/customers.txt securely.
-- Protect your Windows user account with a password and device encryption.
-- The application does not encrypt the identity numbers inside the text file.
-  Anyone who can access the file can read its contents.
-- Clipboard copy requires a browser clipboard permission; localhost is treated
-  as a secure context by modern browsers.
+Then run:
+docker build -t customer-identity-manager .
+docker run --rm -p 8080:80 --env-file .env customer-identity-manager
 
-The first time you use the app, the directory will be empty.
+Open http://localhost:8080
+
+SECURITY
+--------
+Identity card numbers are sensitive personal data. This starter app includes a login gate,
+CSRF protection, prepared SQL statements and HTTPS-ready secure session cookies.
+Use a strong unique admin password, restrict access, keep database backups, and comply
+with applicable privacy/data-protection requirements. Do not use sample credentials.
+This version stores identity numbers as plaintext in PostgreSQL; database access and
+backups must therefore be tightly protected. For stronger protection, add field-level
+encryption and a managed key before storing real customer identity records.
+
+NOTES
+-----
+- The app expects Render's DATABASE_URL environment variable.
+- If DATABASE_URL is not set, local PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD variables
+  can be used instead.
+- No docker-compose.yml is required by Render. The Dockerfile is sufficient.
