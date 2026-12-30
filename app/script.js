@@ -1,146 +1,35 @@
-const $ = (id) => document.getElementById(id);
-let customers = [];
-let toastTimer;
-
-async function api(action, extra = {}) {
-  const response = await fetch('index.php', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({action, csrf: window.APP_CSRF, ...extra})
-  });
-  const data = await response.json();
-  if (!response.ok || !data.success) throw new Error(data.message || 'Something went wrong.');
+const $ = (s) => document.querySelector(s);
+const state = { editing: null, toastTimer: null };
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(url, options={}) {
+  const headers = {'Accept':'application/json', ...(options.headers||{})};
+  if (options.body) { headers['Content-Type']='application/json'; headers['X-CSRF-Token']=window.APP_CSRF; }
+  const response = await fetch(url,{...options,headers});
+  const data = await response.json().catch(()=>({error:'Unexpected server response.'}));
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
   return data;
 }
-
-function notify(message) {
-  const el = $('toast');
-  el.textContent = message;
-  el.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+function toast(message,error=false){const el=$('#toast');el.textContent=message;el.className='toast show'+(error?' error':'');clearTimeout(state.toastTimer);state.toastTimer=setTimeout(()=>el.className='toast',3200);}
+function switchTab(tab){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));document.querySelectorAll('.tab-panel').forEach(p=>p.classList.toggle('active',p.id===`panel-${tab}`));if(tab==='all')loadAll();}
+document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));
+function renderCards(customers,container){
+ if(!customers.length){container.innerHTML='<div class="empty-state"><b>No matching customers</b><span>Try another name or identity number.</span></div>';return;}
+ container.innerHTML=customers.map(c=>`<article class="customer-card"><div><div class="customer-name">${esc(c.first_name)} ${esc(c.surname)}</div><div class="id-number">${esc(c.identity_number)}</div></div><div class="row-actions"><button class="small-btn" data-copy="${esc(c.identity_number)}">Copy ID</button><button class="small-btn" data-edit="${c.id}">Edit</button><button class="small-btn danger" data-delete="${c.id}">Delete</button></div></article>`).join('');
 }
-
-async function loadCustomers() {
-  try {
-    const response = await fetch('index.php?action=list', {cache: 'no-store'});
-    const data = await response.json();
-    customers = data.customers || [];
-    $('totalCount').textContent = customers.length;
-    render();
-    renderAllCustomers();
-  } catch {
-    $('results').innerHTML = '<div class="empty-state"><strong>Unable to load records</strong><p>Check that PHP can access the data folder.</p></div>';
-  }
+function tableHtml(customers){
+ if(!customers.length)return '<div class="empty-state"><b>No customers found</b><span>Register a customer or change your filter.</span></div>';
+ return `<table class="customer-table"><thead><tr><th>Customer</th><th>Identity number</th><th>Actions</th></tr></thead><tbody>${customers.map(c=>`<tr><td class="customer-name">${esc(c.first_name)} ${esc(c.surname)}</td><td class="id-number">${esc(c.identity_number)}</td><td><div class="row-actions"><button class="small-btn" data-copy="${esc(c.identity_number)}">Copy</button><button class="small-btn" data-edit="${c.id}">Edit</button><button class="small-btn danger" data-delete="${c.id}">Delete</button></div></td></tr>`).join('')}</tbody></table>`;
 }
-
-function safeText(value) {
-  return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-}
-
-function customerCards(list) {
-  if (!list.length) return '<div class="empty-state"><div class="empty-symbol">⌕</div><strong>No customers found</strong><p>Try another name or a different part of the identity number.</p></div>';
-  return list.map(c => `
-    <article class="customer-card">
-      <div class="customer-main">
-        <div class="customer-name">${safeText(c.first_name)} ${safeText(c.surname)}</div>
-        <div class="customer-id">${safeText(c.identity_number)}</div>
-      </div>
-      <div class="card-actions">
-        <button class="copy-button" type="button" data-copy="${safeText(c.identity_number)}">Copy ID</button>
-        <button class="icon-button" type="button" title="Edit customer" aria-label="Edit customer" data-edit="${safeText(c.record_id)}">✎</button>
-        <button class="icon-button" type="button" title="Delete customer" aria-label="Delete customer" data-delete="${safeText(c.record_id)}">×</button>
-      </div>
-    </article>`).join('');
-}
-
-function render() {
-  const query = $('searchInput').value.trim().toLocaleLowerCase();
-  const resultSection = $('searchResultsSection');
-  if (!query) {
-    resultSection.classList.add('hidden');
-    $('results').innerHTML = '';
-    $('resultCount').textContent = '0 results';
-    return;
-  }
-  resultSection.classList.remove('hidden');
-  const matches = customers.filter(c => {
-    const first = String(c.first_name || '').toLocaleLowerCase();
-    const surname = String(c.surname || '').toLocaleLowerCase();
-    const id = String(c.identity_number || '').toLocaleLowerCase();
-    return first.includes(query) || surname.includes(query) || id.includes(query);
-  });
-  $('resultCount').textContent = `${matches.length} ${matches.length === 1 ? 'result' : 'results'}`;
-  $('results').innerHTML = matches.length ? customerCards(matches) : `<div class="empty-state"><div class="empty-symbol">⌕</div><strong>No matching customers found</strong><p>Try another name or a different part of the identity number.</p></div>`;
-}
-
-function renderAllCustomers() {
-  $('allCount').textContent = `${customers.length} ${customers.length === 1 ? 'customer' : 'customers'}`;
-  $('allResults').innerHTML = customers.length ? customerCards(customers) : '<div class="empty-state"><div class="empty-symbol">▤</div><strong>No customers saved yet</strong><p>Register your first customer in the Register customer section.</p></div>';
-}
-
-
-document.querySelectorAll('.tab-button').forEach(button => button.addEventListener('click', () => {
-  document.querySelectorAll('.tab-button').forEach(item => item.classList.toggle('active', item === button));
-  document.querySelectorAll('.tab-section').forEach(section => section.classList.toggle('hidden', section.id !== button.dataset.section));
-}));
-
-$('searchInput').addEventListener('input', render);
-$('clearSearch').addEventListener('click', () => {$('searchInput').value = ''; render(); $('searchInput').focus();});
-document.querySelectorAll('.hint').forEach(btn => btn.addEventListener('click', () => {$('searchInput').value = btn.dataset.query; render(); $('searchInput').focus();}));
-
-document.addEventListener('click', async (event) => {
-  const copy = event.target.closest('[data-copy]');
-  const edit = event.target.closest('[data-edit]');
-  const del = event.target.closest('[data-delete]');
-  if (copy) {
-    try { await navigator.clipboard.writeText(copy.dataset.copy); notify('Identity number copied.'); }
-    catch { notify('Clipboard access unavailable. Select and copy the number manually.'); }
-  }
-  if (edit) {
-    const c = customers.find(item => item.record_id === edit.dataset.edit);
-    if (!c) return;
-    $('editId').value = c.record_id;
-    $('identityNumber').value = c.identity_number;
-    $('firstName').value = c.first_name;
-    $('surname').value = c.surname;
-    $('formTitle').textContent = 'Edit customer';
-    $('saveButton').innerHTML = 'Save changes';
-    $('cancelEdit').classList.remove('hidden');
-    $('identityNumber').focus();
-    $('customerForm').scrollIntoView({behavior:'smooth', block:'center'});
-  }
-  if (del) {
-    const c = customers.find(item => item.record_id === del.dataset.delete);
-    if (!c || !confirm(`Delete ${c.first_name} ${c.surname} from the customer directory?`)) return;
-    try { const result = await api('delete', {record_id: c.record_id}); notify(result.message); await loadCustomers(); }
-    catch (error) { notify(error.message); }
-  }
+async function searchCustomers(){const q=$('#findQuery').value.trim();if(!q){toast('Enter a name or identity number to search.',true);return;}const box=$('#findResults');box.innerHTML='<div class="empty-state">Searching…</div>';try{const d=await api(`/index.php?api=customers&q=${encodeURIComponent(q)}`);renderCards(d.customers,box);}catch(e){box.innerHTML=`<div class="empty-state">${esc(e.message)}</div>`;}}
+async function loadAll(){const q=$('#allQuery').value.trim();try{const d=await api(`/index.php?api=all&q=${encodeURIComponent(q)}`);$('#allCount').textContent=`${d.customers.length} customer${d.customers.length===1?'':'s'}`;$('#allResults').innerHTML=tableHtml(d.customers);}catch(e){$('#allResults').innerHTML=`<div class="empty-state">${esc(e.message)}</div>`;}}
+$('#findBtn').addEventListener('click',searchCustomers);
+$('#findQuery').addEventListener('keydown',e=>{if(e.key==='Enter')searchCustomers();});
+let allTimer;$('#allQuery').addEventListener('input',()=>{clearTimeout(allTimer);allTimer=setTimeout(loadAll,220);});
+$('#customerForm').addEventListener('submit',async e=>{e.preventDefault();const payload={identity_number:$('#identity').value.trim(),first_name:$('#firstName').value.trim(),surname:$('#surname').value.trim()};const id=state.editing;try{const d=await api(id?`/index.php?api=customers&id=${id}`:'/index.php?api=customers',{method:id?'PUT':'POST',body:JSON.stringify(payload)});toast(d.message);resetForm();switchTab('all');}catch(err){toast(err.message,true);}});
+function resetForm(){state.editing=null;$('#customerForm').reset();$('#customerId').value='';$('#formTitle').textContent='Register a customer';$('#formSubtitle').textContent='Add a new customer to your directory.';$('#saveBtn').textContent='Register customer';$('#cancelEdit').hidden=true;}
+$('#cancelEdit').addEventListener('click',resetForm);
+document.addEventListener('click',async e=>{
+ const copy=e.target.closest('[data-copy]');if(copy){try{await navigator.clipboard.writeText(copy.dataset.copy);toast('Identity number copied.');}catch{toast('Clipboard permission was denied.',true);}return;}
+ const edit=e.target.closest('[data-edit]');if(edit){const id=Number(edit.dataset.edit);try{const d=await api(`/index.php?api=all&q=`);const c=d.customers.find(x=>Number(x.id)===id);if(!c){toast('Customer not found.',true);return;}state.editing=id;$('#identity').value=c.identity_number;$('#firstName').value=c.first_name;$('#surname').value=c.surname;$('#formTitle').textContent='Edit customer';$('#formSubtitle').textContent='Update this customer record.';$('#saveBtn').textContent='Save changes';$('#cancelEdit').hidden=false;switchTab('register');}catch(err){toast(err.message,true);}return;}
+ const del=e.target.closest('[data-delete]');if(del){if(!confirm('Delete this customer record? This cannot be undone.'))return;try{const d=await api(`/index.php?api=customers&id=${del.dataset.delete}`,{method:'DELETE',body:'{}'});toast(d.message);if($('#panel-find').classList.contains('active'))searchCustomers();if($('#panel-all').classList.contains('active'))loadAll();}catch(err){toast(err.message,true);}}
 });
-
-function resetForm() {
-  $('customerForm').reset();
-  $('editId').value = '';
-  $('formTitle').textContent = 'Add a customer';
-  $('saveButton').innerHTML = '<span>＋</span> Save customer';
-  $('cancelEdit').classList.add('hidden');
-}
-$('cancelEdit').addEventListener('click', resetForm);
-
-$('customerForm').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const payload = {
-    id: $('identityNumber').value.trim(),
-    first_name: $('firstName').value.trim(),
-    surname: $('surname').value.trim(),
-    edit_id: $('editId').value
-  };
-  try {
-    const result = await api('save', payload);
-    notify(result.message);
-    resetForm();
-    await loadCustomers();
-  } catch (error) { notify(error.message); }
-});
-
-loadCustomers();
