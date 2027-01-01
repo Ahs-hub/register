@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 session_start();
 
-// Load environment variables
-$envFile = __DIR__ . '/.env';
+require_once __DIR__ . '/database.php';
 
 if (!is_file($envFile)) {
     exit('Database configuration not found.');
