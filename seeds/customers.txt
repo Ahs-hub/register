@@ -1,0 +1,14 @@
+[
+    {
+        "identity_number": "123456789012",
+        "first_name": "John",
+        "surname": "Doe",
+        "nickname": "Johnny"
+    },
+    {
+        "identity_number": "987654321012",
+        "first_name": "Mary",
+        "surname": "Smith",
+        "nickname": ""
+    }
+]
